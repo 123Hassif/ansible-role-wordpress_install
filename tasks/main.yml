@@ -1,0 +1,74 @@
+---
+- name: Mettre à jour le cache apt
+  ansible.builtin.apt:
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Installer Apache, PHP et MariaDB
+  ansible.builtin.apt:
+    name:
+      - apache2
+      - php
+      - libapache2-mod-php
+      - php-mysql
+      - mariadb-server
+      - wget
+      - unzip
+    state: present
+
+- name: Supprimer la page d'accueil par défaut
+  ansible.builtin.file:
+    path: /var/www/html/index.html
+    state: absent
+
+- name: Configurer le mot de passe root MariaDB
+  community.mysql.mysql_user:
+    name: root
+    password: "{{ db_root_password }}"
+    login_unix_socket: /var/run/mysqld/mysqld.sock
+
+- name: Créer la base de données WordPress
+  community.mysql.mysql_db:
+    name: "{{ db_name }}"
+    state: present
+    login_user: root
+    login_password: "{{ db_root_password }}"
+
+- name: Créer l'utilisateur MySQL WordPress
+  community.mysql.mysql_user:
+    name: "{{ db_user }}"
+    password: "{{ db_password }}"
+    priv: "{{ db_name }}.*:ALL"
+    state: present
+    login_user: root
+    login_password: "{{ db_root_password }}"
+
+- name: Télécharger WordPress
+  ansible.builtin.unarchive:
+    src: https://wordpress.org/latest.zip
+    dest: /tmp
+    remote_src: yes
+
+- name: Déployer les fichiers WordPress
+  ansible.builtin.copy:
+    src: /tmp/wordpress/
+    dest: /var/www/html/
+    remote_src: yes
+    owner: www-data
+    group: www-data
+    mode: '0755'
+
+- name: Configurer wp-config.php
+  ansible.builtin.template:
+    src: wp-config.php.j2
+    dest: /var/www/html/wp-config.php
+    owner: www-data
+    group: www-data
+    mode: '0640'
+
+- name: Activer le module rewrite d'Apache
+  # remplace a2enmod rewrite
+  ansible.builtin.apache2_module:
+    name: rewrite
+    state: present
+  notify: Redémarrer Apache
